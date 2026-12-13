@@ -1,0 +1,73 @@
+name: Render Remotion Video (Studio HD)
+
+on:
+  workflow_dispatch:
+    inputs:
+      composition:
+        description: 'Composition ID'
+        required: true
+        default: 'Main'
+      quality:
+        description: 'Render Quality (final = 1080p HD, draft = Fast 540p Preview)'
+        required: true
+        type: choice
+        options:
+          - final
+          - draft
+        default: 'final'
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js with Cache
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install Bengali Fonts & Media Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y fonts-noto-core fonts-lohit-beng-bengali ffmpeg
+
+      - name: Install Node Dependencies
+        run: npm ci || npm install
+
+      - name: Generate Studio SFX (12-Sound WAV Pack)
+        run: |
+          if [ -f "scripts/generate-sfx.js" ]; then
+            node scripts/generate-sfx.js
+          fi
+
+      - name: Render Video
+        run: |
+          if [ "${{ github.event.inputs.quality }}" = "draft" ]; then
+            npx remotion render src/index.ts ${{ github.event.inputs.composition }} out/video.mp4 \
+              --scale=0.5 \
+              --codec=h264 \
+              --crf=24 \
+              --pixel-format=yuv420p \
+              --concurrency=4
+          else
+            npx remotion render src/index.ts ${{ github.event.inputs.composition }} out/video.mp4 \
+              --codec=h264 \
+              --crf=16 \
+              --pixel-format=yuv420p \
+              --audio-codec=aac \
+              --audio-bitrate=192k \
+              --concurrency=2
+          fi
+
+      - name: Upload Rendered MP4
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-${{ github.event.inputs.quality }}-mp4
+          path: out/video.mp4
+          retention-days: 7
+          
